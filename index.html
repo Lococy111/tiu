@@ -372,6 +372,10 @@
       .input-bar input{min-width:0;font-size:16px}
       .header-top{flex-wrap:wrap}
       .room-header{padding-left:8px;padding-right:8px;gap:6px}
+      .room-header .avatar{width:34px;height:34px;min-width:34px;font-size:14px}
+      .btn-back{padding:6px 8px;font-size:0}
+      .btn-back::before{content:"←";font-size:18px}
+      .room-title{font-size:15px}
       .x-btn{width:36px;height:36px}
       .bubble{max-width:100%}
     }
@@ -390,6 +394,14 @@
       @keyframes x-bounce{50%{transform:scale(1.25)}}
     }
     .messages-container{overflow-x:hidden;touch-action:pan-y}
+    .x-gift{display:flex;flex-direction:column;align-items:center;gap:8px;width:220px;max-width:60vw;padding:10px 6px;text-align:center}
+    .x-gift-icon{font-size:96px;line-height:1.15}
+    .x-gift button{border:0;border-radius:20px;padding:8px 22px;background:#ffffff26;color:var(--text-main);font-weight:600;cursor:pointer}
+    .x-gift-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:6px}
+    .x-gift-grid .x-gift-cell{font-size:36px;aspect-ratio:1;padding:0;border:1px solid var(--border);border-radius:14px;background:var(--bg-field);cursor:pointer}
+    .x-gift-grid .x-sub{grid-column:1/-1}
+    .x-go{margin-left:auto;color:var(--text-muted);font-size:20px}
+    #peerProfileModal .modal-box{max-height:85dvh;overflow:auto}
 </style>
 </head>
 <body>
@@ -2203,8 +2215,17 @@
           bubble.prepend(Object.assign(mk("audio", "x-media"), { src: m.audio, controls: true }));
           txt.style.display = "none";
         }
+        const gift = m.gift || /^🎁 Подарок: (.+)$/u.exec(m.text || "")?.[1];
+        if (gift) {
+          const card = mk("div", "x-gift"), from = "Подарок от " + (m.senderName || "друга");
+          const see = mk("button", "", "Посмотреть");
+          see.type = "button";
+          see.onclick = () => sheet([[`${gift} ${from}`, () => {}]]);
+          card.append(mk("div", "x-gift-icon", gift), mk("b", "", from), see);
+          bubble.prepend(card); txt.style.display = "none";
+        }
         if (m.replyTo) bubble.prepend(mk("span", "x-quote", `${m.replyTo.name}: ${m.replyTo.text}`));
-        bubble.onclick = (e) => { if (!e.target.closest("a,audio,img")) menu(id); };
+        bubble.onclick = (e) => { if (!e.target.closest("a,audio,img,button")) menu(id); };
       }
       bubble.querySelector(".x-react")?.remove();
       const r = Object.values(m.reactions || {});
@@ -2288,8 +2309,15 @@
     const baseHeader = updateRoomHeaderUI;
     updateRoomHeaderUI = () => {
       baseHeader();
-      if (activeIsGroup || otherTypingActive || otherUserBlockedMe || myBlocked[activeOtherId] || !otherSeen) return;
-      roomSub.textContent = otherSeen === true ? "в сети" : "был(а) в сети " + new Date(otherSeen).toLocaleString("ru", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+      if (!activeIsGroup && otherSeen && !otherTypingActive && !otherUserBlockedMe && !myBlocked[activeOtherId]) {
+        roomSub.textContent = otherSeen === true ? "в сети" : "был(а) в сети " + new Date(otherSeen).toLocaleString("ru", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+      }
+      const btns = [...roomHeaderActions.querySelectorAll("button")];
+      if (btns.length > 1) {
+        const items = btns.map((b) => [b.textContent, () => b.onclick()]);
+        roomHeaderActions.innerHTML = "";
+        roomHeaderActions.append(icon("more", () => sheet(items)));
+      }
     };
 
     const baseListen = listenMessages;
@@ -2312,7 +2340,7 @@
 
     // ===== tofefe: игра, подарки, настройки =====
     function icon(name, fn) {
-      const d = { smile: "M12 3a9 9 0 100 18 9 9 0 000-18M8 14q4 4 8 0M9 9h.01M15 9h.01", plus: "M12 5v14M5 12h14", mic: "M12 3a3 3 0 00-3 3v5a3 3 0 006 0V6a3 3 0 00-3-3M5 11a7 7 0 0014 0M12 18v3", find: "M11 4a7 7 0 100 14 7 7 0 000-14M20 20l-4-4" }[name];
+      const d = { smile: "M12 3a9 9 0 100 18 9 9 0 000-18M8 14q4 4 8 0M9 9h.01M15 9h.01", plus: "M12 5v14M5 12h14", mic: "M12 3a3 3 0 00-3 3v5a3 3 0 006 0V6a3 3 0 00-3-3M5 11a7 7 0 0014 0M12 18v3", find: "M11 4a7 7 0 100 14 7 7 0 000-14M20 20l-4-4", more: "M12 6v.01M12 12v.01M12 18v.01" }[name];
       const b = btn("", fn);
       b.innerHTML = `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="${d}"/></svg>`;
       return b;
@@ -2352,18 +2380,17 @@
       sheet([["🌹", 25], ["🧸", 50], ["🎂", 100], ["💎", 500], ["👑", 1000]].map(([g, c]) => [`${g} Подарить за ${c} ⭐`, async () => {
         if (load("stars", 0) < c) return say(`Нужно ${c} ⭐, заработайте в игре`);
         if (messageInput.disabled) return;
-        await post({ text: `🎁 Подарок: ${g}` });
+        const to = activeIsGroup ? "" : activeOtherId;
+        await post({ text: "🎁 Подарок", gift: g });
         store("stars", load("stars", 0) - c);
-        if (!load("owned", []).includes(g)) store("owned", [...load("owned", []), g]);
+        if (to) await push(ref(db, `users/${to}/gifts`), { g, from: myUser.name, time: Date.now() });
       }]));
     }
     function attach() {
       sheet([["Фото", () => file.click()], ["Подарок", gifts], ["Игра «Звёзды»", game],
         ["Моя геопозиция", () => { const cid = activeChatId; navigator.geolocation.getCurrentPosition((g) => post({ text: `https://maps.google.com/?q=${g.coords.latitude},${g.coords.longitude}` }, cid), () => say("Нет доступа к геопозиции")); }],
-        ["Ещё…", more],
+        ["Стикеры", stickers],
         ["Галерея чата", () => { const o = mk("div", "x-sheet"), box = mk("div", "x-box x-menu"); Object.values(msgData).filter((m) => document.getElementById("messagesContainer") && m.image?.startsWith("data:image/")).forEach((m) => box.append(Object.assign(mk("img", "x-media"), { src: m.image }))); o.onclick = () => o.remove(); o.append(box); document.body.append(o); }],
-        ["Статистика чата", () => say(`Сообщений на экране: ${messagesContainer.querySelectorAll(".msg").length}, ваших: ${messagesContainer.querySelectorAll(".msg.mine").length}`)],
-        ["Скачать переписку", () => { const t = [...messagesContainer.querySelectorAll(".msg")].map((e) => (e.classList.contains("mine") ? "Я: " : "Собеседник: ") + e.querySelector(".msg-text").textContent).join("\n"); Object.assign(mk("a"), { href: URL.createObjectURL(new Blob([t])), download: "chat.txt" }).click(); }]
       ]);
     }
 
@@ -2398,7 +2425,35 @@
 
     const badgeSpan = mk("span", "x-badge");
     userPill.after(badgeSpan);
-    function syncBadge() { badgeSpan.textContent = load("badge", ""); }
+    function syncBadge() { badgeSpan.textContent = load("badge", ""); if (myUser) update(ref(db, `users/${myUser.id}`), { badge: load("badge", "") }).catch(() => {}); }
+    function giftCells(uid) {
+      const grid = mk("div", "x-gift-grid");
+      Object.values(allUsersCache[uid]?.gifts || {}).forEach((x) => {
+        const c = mk("button", "x-gift-cell", x.g);
+        c.type = "button";
+        c.onclick = () => sheet([[`${x.g} Подарок от ${x.from}`, () => {}]]);
+        grid.append(c);
+      });
+      if (!grid.children.length) grid.append(mk("span", "x-sub", "Пока нет подарков"));
+      return grid;
+    }
+    function showGifts(uid) {
+      const o = mk("div", "x-sheet"), box = mk("div", "x-box");
+      box.append(mk("h4", "x-settings-title", "Мои подарки"), giftCells(uid));
+      o.onclick = (e) => { if (e.target === o) o.remove(); };
+      o.append(box); document.body.append(o);
+    }
+    const basePeer = openPeerProfile;
+    openPeerProfile = (uid, name) => {
+      basePeer(uid, name);
+      const head = document.querySelector("#peerProfileModal .peer-profile-head");
+      document.getElementById("x-peer-gifts")?.remove();
+      const field = mk("div", "peer-field");
+      field.id = "x-peer-gifts";
+      field.append(mk("div", "peer-field-label", "Подарки"), giftCells(uid));
+      head.after(field);
+      document.getElementById("peerProfileName").append(" " + (allUsersCache[uid]?.badge || ""));
+    };
     syncBadge();
 
     const settings = mk("div", "x-settings");
@@ -2411,10 +2466,21 @@
       b.classList.toggle("x-wall", load("wall", false));
     }
     let currentGroup = null;
+    const main = mk("div", "x-group");
+    settings.append(main);
     const section = (title) => {
-      settings.append(mk("h4", "x-settings-title", title));
-      currentGroup = mk("div", "x-group");
-      settings.append(currentGroup);
+      const group = mk("div", "x-group");
+      const row = mk("button");
+      row.type = "button";
+      row.innerHTML = `<span class="x-settings-icon">${{ "Внешний вид": "🎨", "Профиль и игра": "👤", "Приватность": "🔒", "Разное": "🧩" }[title]}</span><span>${title}</span><span class="x-go">›</span>`;
+      row.onclick = () => {
+        const o = mk("div", "x-sheet"), box = mk("div", "x-box");
+        box.append(mk("h4", "x-settings-title", title), group);
+        o.onclick = (e) => { if (e.target === o) o.remove(); };
+        o.append(box); document.body.append(o);
+      };
+      main.append(row);
+      currentGroup = group;
     };
     function item(icon, label, fn) {
       const b = mk("button", "", "");
@@ -2435,7 +2501,8 @@
     flip("wall", "🧵", "Узорный фон");
 
     section("Профиль и игра");
-    item("🎁", "Значок в профиле", () => { const owned = load("owned", []); if (!owned.length) return say("Пока нет подарков — получите в игре или разделе «+»"); sheet([["Без значка", () => { store("badge", ""); syncBadge(); }], ...owned.map((g) => [`${g} поставить в профиль`, () => { store("badge", g); syncBadge(); }])]); });
+    item("🎁", "Мои подарки", () => showGifts(myUser?.id));
+    item("✨", "Значок в профиле", () => { const owned = [...new Set(Object.values(allUsersCache[myUser?.id]?.gifts || {}).map((x) => x.g))]; if (!owned.length) return say("Вам пока не дарили подарков"); sheet([["Без значка", () => { store("badge", ""); syncBadge(); }], ...owned.map((g) => [`${g} поставить в профиль`, () => { store("badge", g); syncBadge(); }])]); });
     item("⭐", "Игра «Звёзды»", game);
     item("🏆", "Достижения", () => { const n = load("stars", 0); sheet([[10, "Новичок"], [100, "Тапер"], [500, "Коллекционер"], [2000, "Звёздный король"]].map(([need, name]) => [`${n >= need ? "🏆" : "🔒"} ${name}: ${need} ⭐`, () => {}])); });
 
@@ -2468,31 +2535,6 @@
       o.onclick = (e) => { if (e.target === o) o.remove(); };
       o.append(box); document.body.append(o);
     }
-    function more() {
-      sheet([
-        ["Стикеры", stickers],
-        ["Отправить позже", () => ask("Что отправить?", (t) => ask("Через сколько минут? (сайт должен быть открыт)", (n) => { const cid = activeChatId; if (+n > 0) setTimeout(() => send(t, cid), n * 60000); }))],
-        ["Напоминание", () => ask("О чём напомнить?", (t) => ask("Через сколько минут?", (n) => { if (+n > 0) setTimeout(() => alert("⏰ " + t), n * 60000); }))],
-        ["Калькулятор", () => ask("Пример, например (2+3)*4", (v) => { try { if (/^[\d+\-*/(). ]+$/.test(v)) say(`${v} = ${Function("return " + v)()}`); } catch { say("Ошибка в примере"); } })],
-        ["Камень, ножницы, бумага", rps], ["Угадай число", guess]
-      ]);
-    }
-    function rps() {
-      const v = ["🪨", "✂️", "📄"];
-      sheet(v.map((e, i) => [e, () => { const b = Math.floor(Math.random() * 3), r = (b - i + 3) % 3; if (r === 1) stars(5); say(`Бот: ${v[b]}. ${r === 0 ? "Ничья" : r === 1 ? "Победа, +5 ⭐" : "Проигрыш"}`); }]), "x-emoji");
-    }
-    function guess() {
-      const n = 1 + Math.floor(Math.random() * 50);
-      let tries = 6;
-      while (tries) {
-        const v = prompt(`Число от 1 до 50. Попыток: ${tries}`);
-        if (v === null) return;
-        if (+v === n) { stars(30); return say("Угадали! +30 ⭐"); }
-        tries--;
-        if (tries) alert(+v < n ? "Больше" : "Меньше");
-      }
-      say(`Это было ${n}`);
-    }
     // Настройки: заметки, достижения, PIN
     function lock() {
       const pin = load("pin", "");
@@ -2500,7 +2542,6 @@
       document.body.style.visibility = "hidden";
       setTimeout(() => { let v; do v = prompt("Введите PIN"); while (v !== null && v !== pin); if (v === pin) document.body.style.visibility = ""; }, 50);
     }
-    lock();
 
     // ===== Свайпы =====
     function swipe(area, onMove, onEnd) {
